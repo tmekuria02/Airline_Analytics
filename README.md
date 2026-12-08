@@ -21,13 +21,13 @@ Hub & Spoke Concentration: Envoy carries 11.36% of all passengers at DFW (7.98M)
 Data Boundary: BTS publishes carrier-level IROPS and national crew/maintenance cause splits (⁠31.8%⁠ Air Carrier delay), whereas PNR-level passenger misconnects and internal crew rosters are proprietary.
 
 Repository Files & Skills Demonstrated
-Bts_airline_operations_analysis.xlsx - Excel / Google Sheets
+Airline 2024-2025 Operations_Analysis.xlsx - Excel / Google Sheets
 Dynamic KPI cards, INDEX/MATCH, AVERAGEIF, COUNTIF, RANK, IF tiering, descriptive stats, and charts
-Bts_airline_operations_analysis.sql - SQL (SQLite)
+BTS Operations_Analytics.sql - SQL (SQLite)
 Relational DDL/DML, CASE tiering, GROUP BY, LEFT JOIN, WITH CTEs, RANK() OVER, and Pareto SUM() OVER
 
 Data Sources
-U.S. Bureau of Transportation Statistics — Airline On-Time Tables
+U.S. Bureau of Transportation Statistics , Airline On-Time Tables
 BTS TranStats — Airline On-Time Statistics & Delay Causes
 BTS TranStats — Airport Carrier Shares (DFW, ORD, MIA, CMI, BMI)
 AirAdvisor — 2025 North American Airline Late Arrivals (citing U.S. DOT ATCR Feb 2026)
