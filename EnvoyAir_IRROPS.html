@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Envoy Air (MQ) — IROPS, Misconnect &amp; Crew/Carrier Planning Dashboard</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased">
+  <!-- Looker-Style Header -->
+  <header class="bg-[#0F766E] text-white shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <div>
+        <div class="flex items-center gap-2 text-xs uppercase tracking-wider text-teal-100 font-semibold">
+          <span>BTS &amp; DOT Operational Analytics</span>
+          <span>•</span>
+          <span>Envoy Air (MQ)</span>
+        </div>
+        <h1 class="text-xl sm:text-2xl font-bold tracking-tight mt-0.5">
+          Envoy Air IROPS, Misconnect Exposure &amp; Crew/Carrier Planning
+        </h1>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="exportCsvBtn" type="button" class="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition cursor-pointer">
+          Export IROPS CSV
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-5 space-y-5">
+    <div id="toastBanner" class="hidden fixed bottom-4 right-4 z-50 bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-lg shadow-lg"></div>
+
+    <!-- Interactive Controls -->
+    <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-xs font-semibold uppercase tracking-wide text-slate-500 mr-1">Peer Group:</span>
+        <button data-group="all" class="grp-btn px-3 py-1 rounded-full text-xs font-semibold bg-[#0F766E] text-white transition cursor-pointer">All Peers (5)</button>
+        <button data-group="aa_group" class="grp-btn px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition cursor-pointer">American Eagle Group (MQ, AA, OH)</button>
+        <button data-group="regionals" class="grp-btn px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition cursor-pointer">Regional Peers (MQ, OO, YX)</button>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3">
+        <label for="mctSlider" class="text-xs font-semibold text-slate-600 whitespace-nowrap">
+          Hub MCT Threshold: <span id="mctVal" class="text-[#0F766E] font-bold">45 min</span>
+        </label>
+        <input id="mctSlider" type="range" min="30" max="95" step="5" value="45" class="w-32 accent-[#0F766E] cursor-pointer" />
+      </div>
+    </div>
+
+    <!-- Envoy Air KPI Scorecards -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+        <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Envoy Total IROPS Rate</p>
+        <p class="text-2xl font-bold text-[#0F766E] mt-1">23.01%</p>
+        <p class="text-xs text-slate-500 mt-1">20.52% late + 2.24% cancel + 0.25% divert</p>
+      </div>
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+        <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Envoy Avg Delay Severity</p>
+        <p class="text-2xl font-bold text-slate-900 mt-1">63.3 min</p>
+        <p id="kpiMctStatus" class="text-xs text-rose-700 font-medium mt-1">+18.3 min above 45-min MCT (misconnect risk)</p>
+      </div>
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+        <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">DFW / ORD Hub Share</p>
+        <p class="text-2xl font-bold text-[#1E3A8A] mt-1">11.36% / 8.46%</p>
+        <p class="text-xs text-slate-500 mt-1">7.98M DFW &amp; 5.93M ORD passengers</p>
+      </div>
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+        <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">US Crew &amp; Knock-On Drivers</p>
+        <p class="text-2xl font-bold text-amber-700 mt-1">31.8% / 40.0%</p>
+        <p class="text-xs text-slate-500 mt-1">Air Carrier (crew/mx) &amp; Late Aircraft (2025)</p>
+      </div>
+    </div>
+
+    <!-- Charts Row 1: IROPS Breakdown & Misconnect Severity -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+        <h2 class="text-sm font-bold text-slate-800 mb-2">2025 IROPS Disruption Breakdown (% of Scheduled Flights)</h2>
+        <div class="relative h-72">
+          <canvas id="iropsChart"></canvas>
+        </div>
+      </div>
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+        <h2 class="text-sm font-bold text-slate-800 mb-2">Misconnect Risk: Delay Frequency vs. Average Duration (Min)</h2>
+        <div class="relative h-72">
+          <canvas id="misconnectChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- Charts Row 2: Hub Concentration & National Crew/Knock-On Drivers -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+        <h2 class="text-sm font-bold text-slate-800 mb-2">Envoy Air (MQ) Hub &amp; Spoke Passenger Share (BTS TranStats)</h2>
+        <div class="relative h-72">
+          <canvas id="hubChart"></canvas>
+        </div>
+      </div>
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+        <h2 class="text-sm font-bold text-slate-800 mb-2">2025 National Delay Minutes by Cause (Crew vs. Knock-On)</h2>
+        <div class="relative h-72">
+          <canvas id="causeChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- Peer Comparison Table -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <h2 class="text-sm font-bold text-slate-800">IROPS &amp; Misconnect Exposure Comparison (2025 DOT Table 1D)</h2>
+        <span class="text-[11px] text-slate-500">BTS reports carrier-level IROPS &amp; national crew/aircraft cause splits; PNR misconnects &amp; crew rosters are proprietary.</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs text-left">
+          <thead class="bg-[#0F766E] text-white uppercase">
+            <tr>
+              <th class="px-4 py-2.5">Carrier</th>
+              <th class="px-4 py-2.5">Role</th>
+              <th class="px-4 py-2.5 text-right">On-Time %</th>
+              <th class="px-4 py-2.5 text-right">Late 15+ %</th>
+              <th class="px-4 py-2.5 text-right">Cancelled %</th>
+              <th class="px-4 py-2.5 text-right">Total IROPS %</th>
+              <th class="px-4 py-2.5 text-right">Avg Delay (Min)</th>
+              <th class="px-4 py-2.5 text-center">MCT Buffer Status</th>
+            </tr>
+          </thead>
+          <tbody id="iropsTableBody" class="divide-y divide-slate-200"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const carriers = [
+      { name: "Envoy Air", iata: "MQ", role: "American Eagle Regional", group: ["all", "aa_group", "regionals"], onTime: 76.99, late: 20.52, cancelled: 2.24, diverted: 0.25, avgDelay: 63.3 },
+      { name: "American Airlines", iata: "AA", role: "Parent Mainline", group: ["all", "aa_group"], onTime: 72.70, late: 25.16, cancelled: 1.82, diverted: 0.32, avgDelay: 83.3 },
+      { name: "PSA Airlines", iata: "OH", role: "American Eagle Regional", group: ["all", "aa_group"], onTime: 68.96, late: 26.21, cancelled: 4.58, diverted: 0.25, avgDelay: 91.1 },
+      { name: "SkyWest Airlines", iata: "OO", role: "Multi-Partner Regional", group: ["all", "regionals"], onTime: 77.90, late: 20.36, cancelled: 1.41, diverted: 0.33, avgDelay: 83.9 },
+      { name: "Republic Airways", iata: "YX", role: "Multi-Partner Regional", group: ["all", "regionals"], onTime: 75.77, late: 20.79, cancelled: 3.26, diverted: 0.18, avgDelay: 72.2 }
+    ];
+
+    const hubShares = [
+      { airport: "DFW (7.98M pax)", share: 11.36 },
+      { airport: "ORD (5.93M pax)", share: 8.46 },
+      { airport: "MIA (1.70M pax)", share: 5.83 },
+      { airport: "CMI Spoke (167k)", share: 100.00 }
+    ];
+
+    const delayCauses = [
+      { label: "Late-Arriving Aircraft (Knock-On / Misconnect)", share: 40.0 },
+      { label: "Air Carrier (Crew / Maintenance)", share: 31.8 },
+      { label: "National Aviation System (ATC / Traffic)", share: 21.6 },
+      { label: "Extreme Weather", share: 6.5 },
+      { label: "Security", share: 0.13 }
+    ];
+
+    const state = {
+      group: "all",
+      mct: 45
+    };
+
+    const charts = {};
+
+    function showToast(msg) {
+      const el = document.getElementById("toastBanner");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => el.classList.add("hidden"), 2600);
+    }
+
+    function getFiltered() {
+      return carriers.filter((c) => c.group.includes(state.group));
+    }
+
+    function renderAll() {
+      const rows = getFiltered();
+
+      // Update Envoy MCT readout
+      const diff = (63.3 - state.mct).toFixed(1);
+      const mctEl = document.getElementById("kpiMctStatus");
+      if (63.3 > state.mct) {
+        mctEl.textContent = `+${diff} min above ${state.mct}-min MCT (misconnect risk)`;
+        mctEl.className = "text-xs text-rose-700 font-medium mt-1";
+      } else {
+        mctEl.textContent = `Within ${state.mct}-min MCT buffer`;
+        mctEl.className = "text-xs text-emerald-700 font-medium mt-1";
+      }
+
+      // Table
+      document.getElementById("iropsTableBody").innerHTML = rows.map((c) => {
+        const totalIrops = (c.late + c.cancelled + c.diverted).toFixed(2);
+        const exceeds = c.avgDelay > state.mct;
+        const badge = exceeds
+          ? `<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-800">Exceeds ${state.mct}m MCT</span>`
+          : `<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">Within ${state.mct}m MCT</span>`;
+        const rowCls = c.iata === "MQ" ? "bg-teal-50/70 font-semibold" : "hover:bg-slate-50";
+        return `
+          <tr class="${rowCls}">
+            <td class="px-4 py-2 text-slate-900">${c.name} (${c.iata})</td>
+            <td class="px-4 py-2 text-slate-600">${c.role}</td>
+            <td class="px-4 py-2 text-right">${c.onTime.toFixed(2)}%</td>
+            <td class="px-4 py-2 text-right">${c.late.toFixed(2)}%</td>
+            <td class="px-4 py-2 text-right">${c.cancelled.toFixed(2)}%</td>
+            <td class="px-4 py-2 text-right font-semibold">${totalIrops}%</td>
+            <td class="px-4 py-2 text-right">${c.avgDelay.toFixed(1)}</td>
+            <td class="px-4 py-2 text-center">${badge}</td>
+          </tr>
+        `;
+      }).join("");
+
+      // Chart 1: Stacked IROPS
+      if (charts.irops) charts.irops.destroy();
+      charts.irops = new Chart(document.getElementById("iropsChart"), {
+        type: "bar",
+        data: {
+          labels: rows.map((r) => `${r.name} (${r.iata})`),
+          datasets: [
+            { label: "Late 15+ Min %", data: rows.map((r) => r.late), backgroundColor: "#F59E0B" },
+            { label: "Cancelled %", data: rows.map((r) => r.cancelled), backgroundColor: "#DC2626" },
+            { label: "Diverted %", data: rows.map((r) => r.diverted), backgroundColor: "#6366F1" }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: "bottom" } },
+          scales: {
+            x: { stacked: true },
+            y: { stacked: true, beginAtZero: true, ticks: { callback: (v) => `${v}%` } }
+          }
+        }
+      });
+
+      // Chart 2: Scatter Misconnect Severity
+      if (charts.misconnect) charts.misconnect.destroy();
+      charts.misconnect = new Chart(document.getElementById("misconnectChart"), {
+        type: "scatter",
+        data: {
+          datasets: [{
+            label: "Carriers (Filtered)",
+            data: rows.map((r) => ({ x: r.late, y: r.avgDelay, name: `${r.name} (${r.iata})` })),
+            backgroundColor: rows.map((r) => (r.iata === "MQ" ? "#0F766E" : "#1E3A8A")),
+            pointRadius: rows.map((r) => (r.iata === "MQ" ? 9 : 7))
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => `${ctx.raw.name}: ${ctx.raw.x}% late, ${ctx.raw.y} min avg`
+              }
+            }
+          },
+          scales: {
+            x: { title: { display: true, text: "Late 15+ Min Share (%)" } },
+            y: { title: { display: true, text: "Avg Delay Duration (Min)" }, min: 50, max: 100 }
+          }
+        }
+      });
+    }
+
+    function renderStaticCharts() {
+      charts.hub = new Chart(document.getElementById("hubChart"), {
+        type: "bar",
+        data: {
+          labels: hubShares.map((h) => h.airport),
+          datasets: [{
+            label: "Envoy Air Passenger Share (%)",
+            data: hubShares.map((h) => h.share),
+            backgroundColor: ["#0F766E", "#0F766E", "#0F766E", "#1E3A8A"],
+            borderRadius: 4
+          }]
+        },
+        options: {
+          indexAxis: "y",
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: { x: { beginAtZero: true, max: 105, ticks: { callback: (v) => `${v}%` } } }
+        }
+      });
+
+      charts.cause = new Chart(document.getElementById("causeChart"), {
+        type: "bar",
+        data: {
+          labels: delayCauses.map((d) => d.label),
+          datasets: [{
+            label: "Share of 2025 US Delay Min (%)",
+            data: delayCauses.map((d) => d.share),
+            backgroundColor: ["#D97706", "#0F766E", "#64748B", "#94A3B8", "#CBD5E1"],
+            borderRadius: 4
+          }]
+        },
+        options: {
+          indexAxis: "y",
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: { x: { beginAtZero: true, max: 45, ticks: { callback: (v) => `${v}%` } } }
+        }
+      });
+    }
+
+    document.querySelectorAll(".grp-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.group = btn.dataset.group;
+        document.querySelectorAll(".grp-btn").forEach((b) => {
+          const active = b.dataset.group === state.group;
+          b.className = active
+            ? "grp-btn px-3 py-1 rounded-full text-xs font-semibold bg-[#0F766E] text-white transition cursor-pointer"
+            : "grp-btn px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition cursor-pointer";
+        });
+        renderAll();
+      });
+    });
+
+    document.getElementById("mctSlider").addEventListener("input", (e) => {
+      state.mct = parseInt(e.target.value, 10);
+      document.getElementById("mctVal").textContent = `${state.mct} min`;
+      renderAll();
+    });
+
+    document.getElementById("exportCsvBtn").addEventListener("click", () => {
+      const rows = getFiltered();
+      const header = "Carrier,IATA,Role,On_Time_Pct,Late_15Plus_Pct,Cancelled_Pct,Diverted_Pct,Total_IROPS_Pct,Avg_Delay_Min";
+      const csv = [header, ...rows.map((r) => `${r.name},${r.iata},${r.role},${r.onTime},${r.late},${r.cancelled},${r.diverted},${(r.late + r.cancelled + r.diverted).toFixed(2)},${r.avgDelay}`)].join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "envoy_air_irops_filtered.csv";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(`Exported ${rows.length} rows to CSV.`);
+    });
+
+    window.addEventListener("DOMContentLoaded", () => {
+      renderAll();
+      renderStaticCharts();
+    });
+  </script>
+</body>
+</html>
